@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Verb Splitter - Regular vs. Irregular Sorting Pipeline</title>
+    
+    <!-- Tailwind CSS for Modern Responsive Layout -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka+One&family=Quicksand:wght@500;600;700;900&display=swap');
+
+        body {
+            font-family: 'Quicksand', sans-serif;
+            background-color: #0f172a; /* Industrial deep slate background */
+            background-image: radial-gradient(#1e293b 1.5px, transparent 1.5px);
+            background-size: 24px 24px;
+        }
+
+        h1, h2, h3, .brand-font, .gate-btn {
+            font-family: 'Fredoka One', cursive;
+        }
+
+        /* Hover states for sorting chambers */
+        .sorting-gate {
+            transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+        }
+
+        .gate-hover-left {
+            transform: scale(1.04) rotate(-2deg);
+            border-color: #10b981 !important;
+            background-color: rgba(16, 185, 129, 0.1) !important;
+            box-shadow: 0 15px 30px -5px rgba(16, 185, 129, 0.25);
+        }
+
+        .gate-hover-right {
+            transform: scale(1.04) rotate(2deg);
+            border-color: #8b5cf6 !important;
+            background-color: rgba(139, 92, 246, 0.1) !important;
+            box-shadow: 0 15px 30px -5px rgba(139, 92, 246, 0.25);
+        }
+
+        /* Verb bubble physics and drag animations */
+        #verbBubble {
+            touch-action: none;
+            user-select: none;
+        }
+
+        .bubble-dragging {
+            cursor: grabbing;
+            box-shadow: 0 25px 50px -12px rgba(14, 165, 233, 0.4) !important;
+            transform: scale(1.06) !important;
+            border-color: #0ea5e9 !important;
+            z-index: 50;
+        }
+
+        /* Animated correct routing left or right */
+        .route-success-left {
+            animation: slideSuccessLeft 0.5s cubic-bezier(0.25, 0.8, 0.25, 1) forwards;
+        }
+
+        .route-success-right {
+            animation: slideSuccessRight 0.5s cubic-bezier(0.25, 0.8, 0.25, 1) forwards;
+        }
+
+        @keyframes slideSuccessLeft {
+            0% { transform: scale(1) translate(0, 0); opacity: 1; }
+            50% { transform: scale(0.8) translate(-100px, 50px) rotate(-15deg); opacity: 0.8; }
+            100% { transform: scale(0.2) translate(-220px, 120px) rotate(-30deg); opacity: 0; }
+        }
+
+        @keyframes slideSuccessRight {
+            0% { transform: scale(1) translate(0, 0); opacity: 1; }
+            50% { transform: scale(0.8) translate(100px, 50px) rotate(15deg); opacity: 0.8; }
+            100% { transform: scale(0.2) translate(220px, 120px) rotate(30deg); opacity: 0; }
+        }
+
+        /* Snapback spring on error sorting */
+        .bubble-error-wobble {
+            animation: springWobble 0.5s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+        }
+
+        @keyframes springWobble {
+            10%, 90% { transform: translate3d(-4px, 0, 0); }
+            20%, 80% { transform: translate3d(8px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-12px, 0, 0); }
+            40%, 60% { transform: translate3d(12px, 0, 0); }
+        }
+
+        /* Speech indicator wave bars */
+        .voice-bar {
+            animation: voiceMotion 1s ease-in-out infinite alternate;
+            animation-play-state: paused;
+        }
+        .voice-bar:nth-child(2) { animation-delay: 0.15s; }
+        .voice-bar:nth-child(3) { animation-delay: 0.3s; }
+        .voice-bar:nth-child(4) { animation-delay: 0.45s; }
+
+        @keyframes voiceMotion {
+            0% { height: 4px; }
+            100% { height: 22px; }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between pb-6">
+
+    <!-- Top Navigation Header -->
+    <header class="bg-slate-900 border-b border-slate-800 py-3.5 px-4 z-10">
+        <div class="max-w-4xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+                <span class="text-3xl">⚙️</span>
+                <div>
+                    <h1 class="text-xl md:text-2xl text-slate-100 tracking-wide">The Verb Splitter</h1>
+                    <p class="text-xs text-slate-400 font-bold">Unit 6: Time & Past Tense • Regular vs. Irregular Refinery</p>
+                </div>
+            </div>
+
+            <!-- refinery stats counter -->
+            <div class="flex items-center gap-3 bg-slate-950 border border-slate-800 px-4 py-1.5 rounded-full shadow-inner">
+                <span class="text-xs font-black text-slate-400">Verbs Refined:</span>
+                <div class="relative w-24 bg-slate-800 h-2.5 rounded-full overflow-hidden">
+                    <div id="progressBar" class="bg-cyan-500 h-full w-0 transition-all duration-300"></div>
+                </div>
+                <span id="progressLabel" class="text-xs font-black text-slate-200">0 / 12</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Workspace Grid -->
+    <main class="max-w-4xl mx-auto px-4 py-4 w-full flex-1 grid grid-cols-1 md:grid-cols-12 gap-6 items-stretch">
+        
+        <!-- LEFT PANEL: Dynamic Sorting Pipeline (7 Columns) -->
+        <section class="md:col-span-7 bg-slate-900/60 p-5 rounded-3xl border border-slate-800 shadow-md flex flex-col justify-between items-center min-h-[420px]">
+            <div class="w-full flex justify-between items-center pb-2 border-b border-slate-800 mb-4">
+                <span class="bg-slate-800 text-slate-300 font-black text-xs px-3 py-1 rounded-full uppercase tracking-wider">🏭 Sorter Bay</span>
+                <span class="text-xs font-black text-slate-500 uppercase tracking-widest">Swipe Card or Tap Chambers</span>
+            </div>
+
+            <!-- Sorting Hopper Pipeline Arena -->
+            <div id="pipelineSandbox" class="relative bg-slate-950 rounded-2xl border-2 border-slate-800 p-4 flex-1 flex flex-col justify-between items-center w-full min-h-[300px] overflow-visible">
+                
+                <!-- Metallic Hopper Spout at the top -->
+                <div class="w-24 h-6 bg-slate-800 border-x-4 border-b-4 border-slate-700 rounded-b-xl relative z-10 flex items-center justify-center">
+                    <div class="w-16 h-1.5 bg-slate-900 rounded-full"></div>
+                </div>
+
+                <!-- Floating Interactive Bubble (spawns from hopper) -->
+                <div id="verbBubble" class="bg-slate-900 border-4 border-cyan-500/80 rounded-full w-28 h-28 flex flex-col items-center justify-center shadow-lg shadow-cyan-500/20 text-center relative cursor-grab transition-shadow duration-150 z-20">
+                    <span class="text-[10px] font-black text-cyan-400 uppercase tracking-widest block mb-1">Base Verb</span>
+                    <p id="verbLabel" class="brand-font text-white text-xl uppercase tracking-wide">find</p>
+                    <!-- Small steam lines decoration -->
+                    <div class="absolute -bottom-1 left-1/2 -translate-x-1/2 flex gap-1 pointer-events-none opacity-40">
+                        <div class="w-1 h-3 bg-cyan-400 rounded"></div>
+                        <div class="w-1 h-2 bg-cyan-400 rounded"></div>
+                    </div>
+                </div>
+
+                <!-- Split Chambers Gates at the bottom left & right -->
+                <div class="grid grid-cols-2 gap-6 w-full mt-4 z-10">
+                    
+                    <!-- Left Gate: REGULAR -->
+                    <div id="gate-regular" class="sorting-gate border-4 border-dashed border-emerald-900 bg-slate-900/40 rounded-2xl p-3 flex flex-col justify-between items-center text-center cursor-pointer select-none">
+                        <div>
+                            <span class="text-[9px] font-black text-emerald-500 uppercase tracking-widest block">Chamber L</span>
+                            <h3 class="brand-font text-emerald-400 text-sm md:text-base">👈 REGULAR</h3>
+                            <span class="text-[9px] text-slate-500 font-bold">Ends in -ED</span>
+                        </div>
+                        <span class="text-[9px] font-black text-emerald-500 bg-emerald-950 px-2.5 py-1 rounded-lg uppercase tracking-wider mt-4">Tap to Route</span>
+                    </div>
+
+                    <!-- Right Gate: IRREGULAR -->
+                    <div id="gate-irregular" class="sorting-gate border-4 border-dashed border-purple-900 bg-slate-900/40 rounded-2xl p-3 flex flex-col justify-between items-center text-center cursor-pointer select-none">
+                        <div>
+                            <span class="text-[9px] font-black text-purple-500 uppercase tracking-widest block">Chamber R</span>
+                            <h3 class="brand-font text-purple-400 text-sm md:text-base">IRREGULAR 👉</h3>
+                            <span class="text-[9px] text-slate-500 font-bold">Spelling Changes</span>
+                        </div>
+                        <span class="text-[9px] font-black text-purple-500 bg-purple-950 px-2.5 py-1 rounded-lg uppercase tracking-wider mt-4">Tap to Route</span>
+                    </div>
+
+                </div>
+
+            </div>
+        </section>
+
+        <!-- RIGHT PANEL: Reference Ledger & Controls (5 Columns) -->
+        <section class="md:col-span-5 flex flex-col justify-between gap-4">
+            
+            <!-- Grammar rules guide card -->
+            <div class="bg-slate-900 border border-slate-800 p-4 rounded-3xl shadow-md">
+                <button onclick="toggleRulebookDrawer()" class="w-full flex items-center justify-between text-slate-400 hover:text-slate-200 transition-colors">
+                    <span class="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider">
+                        <span>💡</span> Refinery Rulebook Guidelines
+                    </span>
+                    <span id="helperChevron" class="text-xs transition-transform inline-block">▼</span>
+                </button>
+                
+                <div id="rulebookDrawer" class="hidden mt-3 text-xs bg-slate-950 border border-slate-800 rounded-xl p-3 flex flex-col gap-2.5 leading-relaxed text-slate-400 font-semibold">
+                    <p class="border-b border-slate-850 pb-1.5"><span class="font-extrabold text-emerald-400 uppercase">Regular Verbs:</span><br>Add <span class="text-emerald-400 font-black">-ed</span> to form past tense.<br><span class="italic text-[10px] text-slate-500">(e.g., move ➔ moved, graduate ➔ graduated, start ➔ started)</span></p>
+                    <p><span class="font-extrabold text-purple-400 uppercase">Irregular Verbs:</span><br>Form changes spelling without -ed.<br><span class="italic text-[10px] text-slate-500">(e.g., find ➔ found, meet ➔ met, leave ➔ left)</span></p>
+                </div>
+            </div>
+
+            <!-- Dynamic Speaking / Correction Console -->
+            <div id="controlDeck" class="bg-slate-900 border border-slate-800 p-5 rounded-3xl shadow-md flex-1 flex flex-col justify-between">
+                
+                <div class="text-center border-b border-slate-800 pb-3">
+                    <span class="text-xs font-black text-slate-500 uppercase tracking-widest block mb-2">Speech practice</span>
+                    
+                    <div class="flex items-center justify-center gap-3">
+                        <button onclick="speakModelSentence()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 font-extrabold px-4 py-2.5 rounded-xl flex items-center gap-2 text-xs shadow-sm transition-all active:scale-95 border border-slate-700">
+                            🔊 Pronounce Base Verb
+                        </button>
+                        
+                        <!-- Sound wave bars -->
+                        <div class="flex items-end gap-1 h-5 justify-center">
+                            <div class="w-0.5 bg-cyan-500 rounded-full voice-bar" style="height: 4px;"></div>
+                            <div class="w-0.5 bg-cyan-500 rounded-full voice-bar" style="height: 12px;"></div>
+                            <div class="w-0.5 bg-cyan-500 rounded-full voice-bar" style="height: 8px;"></div>
+                            <div class="w-0.5 bg-cyan-500 rounded-full voice-bar" style="height: 16px;"></div>
+                        </div>
+
+                        <select id="tempoSelect" class="bg-slate-950 border border-slate-800 text-slate-300 text-[10px] font-bold px-2 py-1 rounded outline-none">
+                            <option value="0.7">0.7x (Slow)</option>
+                            <option value="0.85" selected>0.85x</option>
+                            <option value="1.0">1.0x</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Custom Guidance Whisper Reminder -->
+                <div class="bg-slate-950 border border-slate-800 rounded-2xl p-3 flex items-center gap-3 my-4">
+                    <span class="text-2xl animate-pulse">💭</span>
+                    <p class="text-xs font-semibold text-slate-400 leading-tight">
+                        "Whisper the past tense spelling out loud to practice speaking, then sort!"
+                    </p>
+                </div>
+
+                <!-- Supportive Grammar Explanation Panel -->
+                <div id="correctionFeedbackBox" class="hidden bg-slate-950 border border-red-900/60 rounded-2xl p-4 text-center flex flex-col items-center justify-between gap-3">
+                    <div class="text-center">
+                        <p class="text-xs text-red-400 font-bold uppercase tracking-wider mb-0.5">⚠️ Pipeline Route Mismatch</p>
+                        <p id="feedbackTipText" class="text-slate-300 font-semibold text-xs leading-normal">"find" is irregular. Find becomes found.</p>
+                    </div>
+                    <button onclick="applyAutoSortFallback()" class="bg-blue-950 border border-blue-800 hover:bg-blue-900 active:scale-95 text-blue-300 text-[10px] font-black px-4 py-2 rounded-xl transition-all uppercase tracking-wide">
+                        🔧 Auto-Route Verb
+                    </button>
+                </div>
+
+                <!-- Control Console bottom layout -->
+                <div class="flex justify-between items-center text-[10px] font-black text-slate-500 uppercase tracking-widest pt-2 border-t border-slate-800">
+                    <span>Pipeline Controller</span>
+                    <span class="text-cyan-500/80 font-black">Unit 6 Lesson B</span>
+                </div>
+
+            </div>
+
+        </section>
+    </main>
+
+    <!-- Success Completion screen modal -->
+    <div id="victoryModal" class="fixed inset-0 bg-slate-950/90 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-slate-900 rounded-[32px] p-8 max-w-sm w-full text-center shadow-2xl border border-slate-800 transform scale-95 transition-all">
+            <span class="text-7xl">🏆</span>
+            <h3 class="text-3xl text-cyan-400 mt-4 mb-2">Refinery Cleared!</h3>
+            <p class="text-slate-400 font-bold text-base mb-6">You sorted all base verbs with perfect precision, unlocked all regular/irregular spellings, and completed the backlog!</p>
+            <button onclick="restartInventory()" class="w-full bg-cyan-600 hover:bg-cyan-700 text-white font-extrabold py-3.5 px-6 rounded-2xl shadow-lg shadow-cyan-700/50 transition-all active:scale-95 text-lg">Unpack New Batch</button>
+        </div>
+    </div>
+
+    <!-- Core Interactive Script Logic -->
+    <script>
+        // Verbs dataset from Workbook Pages 68 and 69 Exercises 1 and 2
+        const verbDatabase = [
+            // Regular Verbs
+            { id: 1, base: "move", past: "moved", type: "regular", tip: "move is regular. It adds -d to become moved." },
+            { id: 2, base: "study", past: "studied", type: "regular", tip: "study is regular. The 'y' changes to 'i' and adds -ed to become studied." },
+            { id: 3, base: "start", past: "started", type: "regular", tip: "start is regular. It adds -ed to become started." },
+            { id: 4, base: "graduate", past: "graduated", type: "regular", tip: "graduate is regular. It adds -d to become graduated." },
+            { id: 5, base: "finish", past: "finished", type: "regular", tip: "finish is regular. It adds -ed to become finished." },
+            { id: 6, base: "play", past: "played", type: "regular", tip: "play is regular. It adds -ed to become played." },
+            
+            // Irregular Verbs
+            { id: 7, base: "find", past: "found", type: "irregular", tip: "find is irregular! It changes form entirely to become found." },
+            { id: 8, base: "have", past: "had", type: "irregular", tip: "have is irregular! It changes spelling to become had." },
+            { id: 9, base: "begin", past: "began", type: "irregular", tip: "begin is irregular! It changes its vowel to become began." },
+            { id: 10, base: "get", past: "got", type: "irregular", tip: "get is irregular! It changes its vowel to become got." },
+            { id: 11, base: "leave", past: "left", type: "irregular", tip: "leave is irregular! It changes spelling to become left." },
+            { id: 12, base: "meet", past: "met", type: "irregular", tip: "meet is irregular! It shortens its vowel to become met." }
+        ];
+
+        let shuffledVerbs = [];
+        let currentVerbIdx = 0;
+        let speechTempo = 0.85;
+
+        // Custom Sound Synthesizer (Web Audio API)
+        function playSfx(type) {
+            try {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (!AudioContext) return;
+                const ctx = new AudioContext();
+                const now = ctx.currentTime;
+
+                if (type === 'clink') {
+                    // Quick metallic suction click sound
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(220, now);
+                    osc.frequency.exponentialRampToValueAtTime(750, now + 0.15);
+                    gain.gain.setValueAtTime(0.15, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start();
+                    osc.stop(now + 0.15);
+                } else if (type === 'error') {
+                    // Soft low warning buzzer
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(140, now);
+                    gain.gain.setValueAtTime(0.15, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start();
+                    osc.stop(now + 0.25);
+                } else if (type === 'victory') {
+                    // Upbeat success fanfare scale
+                    const notes = [523.25, 659.25, 783.99, 1046.50];
+                    notes.forEach((freq, i) => {
+                        const osc = ctx.createOscillator();
+                        const gain = ctx.createGain();
+                        osc.connect(gain);
+                        gain.connect(ctx.destination);
+                        osc.frequency.setValueAtTime(freq, now + (i * 0.08));
+                        gain.gain.setValueAtTime(0.1, now + (i * 0.08));
+                        gain.gain.exponentialRampToValueAtTime(0.01, now + (i * 0.08) + 0.2);
+                        osc.start(now + (i * 0.08));
+                        osc.stop(now + (i * 0.08) + 0.2);
+                    });
+                }
+            } catch (e) {
+                console.warn('Web Audio synthesis initialized.');
+            }
+        }
+
+        // Programmatic Scramble array
+        function shuffle(array) {
+            const arr = [...array];
+            for (let i = arr.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [arr[i], arr[j]] = [arr[j], arr[i]];
+            }
+            return arr;
+        }
+
+        // Initialize Sorter Round
+        function initPipelineGame() {
+            shuffledVerbs = shuffle(verbDatabase);
+            currentVerbIdx = 0;
+            loadCurrentVerb();
+            setupDraggingInteractions();
+            setupDirectTaps();
+        }
+
+        // Load specific verb card
+        function loadCurrentVerb() {
+            const item = shuffledVerbs[currentVerbIdx];
+
+            // Progress tracking
+            const total = shuffledVerbs.length;
+            const percentage = (currentVerbIdx / total) * 100;
+            document.getElementById('progressBar').style.width = `${percentage}%`;
+            document.getElementById('progressLabel').textContent = `${currentVerbIdx} / ${total}`;
+
+            // Reset Card display properties
+            document.getElementById('verbLabel').textContent = item.base;
+
+            // Clear classes
+            const bubble = document.getElementById('verbBubble');
+            bubble.className = "bg-slate-900 border-4 border-cyan-500/80 rounded-full w-28 h-28 flex flex-col items-center justify-center shadow-lg shadow-cyan-500/20 text-center relative cursor-grab transition-shadow duration-150 z-20";
+            bubble.style.transform = 'translate(0px, 0px) rotate(0deg)';
+            bubble.style.opacity = '1';
+
+            // Hide correction Banner info
+            document.getElementById('correctionFeedbackBox').classList.add('hidden');
+
+            // Vocalize only the base verb name on load (Does not spoil answer!)
+            setTimeout(() => {
+                speakSpeechSynthesis(item.base);
+            }, 350);
+        }
+
+        // SETUP DIRECT CHAMBER TAPS AS MOBILE FALLBACK
+        function setupDirectTaps() {
+            document.getElementById('gate-regular').onclick = () => evaluateSortingAction('regular');
+            document.getElementById('gate-irregular').onclick = () => evaluateSortingAction('irregular');
+        }
+
+        // Evaluate Sorting Action correctness
+        function evaluateSortingAction(chamberType) {
+            const item = shuffledVerbs[currentVerbIdx];
+            const bubble = document.getElementById('verbBubble');
+            const label = document.getElementById('verbLabel');
+
+            if (chamberType === item.type) {
+                // SUCCESS MATCH
+                playSfx('clink');
+
+                // Transform inside the bubble dynamically to the past tense
+                label.textContent = item.past;
+                bubble.classList.add(item.type === 'regular' ? 'route-success-left' : 'route-success-right');
+
+                // Speak correct sentence context aloud as reinforcement
+                setTimeout(() => {
+                    speakSpeechSynthesis(`${item.base} becomes ${item.past}`);
+                }, 300);
+
+                // Progress Level steps
+                setTimeout(() => {
+                    nextStep();
+                }, 1800);
+
+            } else {
+                // INCORRECT SELECTION MATCH
+                playSfx('error');
+
+                // Highlight incorrect visual chamber red
+                const errorChamber = document.getElementById(`gate-${chamberType}`);
+                if (errorChamber) {
+                    errorChamber.className = "sorting-gate border-4 border-red-500 bg-red-950/40 rounded-2xl p-3 flex flex-col justify-between items-center text-center cursor-pointer select-none scale-98 z-10";
+                    setTimeout(() => {
+                        errorChamber.className = "sorting-gate border-4 border-dashed border-slate-800 bg-slate-900/40 rounded-2xl p-3 flex flex-col justify-between items-center text-center cursor-pointer select-none";
+                    }, 800);
+                }
+
+                // Wobble drag card
+                bubble.classList.add('bubble-error-wobble');
+                setTimeout(() => {
+                    bubble.classList.remove('bubble-error-wobble');
+                }, 500);
+
+                // Give the explicit correct answer visually in the feedback box
+                const feedbackText = document.getElementById('feedbackTipText');
+                const correctTypeName = item.type === 'regular' ? 'Regular Verb (-ed)' : 'Irregular Verb';
+                feedbackText.innerHTML = `Incorrect! <strong>"${item.base}"</strong> is an <strong>${correctTypeName}</strong>.<br><span class="text-xs mt-1.5 block font-semibold text-slate-500">${item.tip}</span>`;
+                document.getElementById('correctionFeedbackBox').classList.remove('hidden');
+
+                // Give the correct answer verbally as oral guidance
+                const vocalCorrection = `No, ${item.base} is ${item.type}. ${item.base} becomes ${item.past}`;
+                speakSpeechSynthesis(vocalCorrection);
+            }
+        }
+
+        // Apply fallback correction directly
+        function applyAutoSortFallback() {
+            const item = shuffledVerbs[currentVerbIdx];
+            evaluateSortingAction(item.type);
+        }
+
+        // Voice TTS Synthesis Phonetic Reader
+        function speakSpeechSynthesis(text) {
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'en-US';
+                
+                // Pull adjustable speed rate controller
+                const rateEl = document.getElementById('tempoSelect');
+                const rate = rateEl ? parseFloat(rateEl.value) : speechTempo;
+                utterance.rate = rate;
+
+                // Animate voice tracking indicators
+                const bars = document.querySelectorAll('.voice-bar');
+                bars.forEach(b => b.style.animationPlayState = 'running');
+
+                utterance.onend = () => {
+                    bars.forEach(b => b.style.animationPlayState = 'paused');
+                };
+                utterance.onerror = () => {
+                    bars.forEach(b => b.style.animationPlayState = 'paused');
+                };
+
+                window.speechSynthesis.speak(utterance);
+            }
+        }
+
+        function speakModelSentence() {
+            const item = shuffledVerbs[currentVerbIdx];
+            if (item) {
+                // Speak only the item name to prevent spoiling before making a choice
+                speakSpeechSynthesis(item.base);
+            }
+        }
+
+        // Next Step Logic
+        function nextStep() {
+            currentVerbIdx++;
+            if (currentVerbIdx < shuffledVerbs.length) {
+                loadCurrentVerb();
+            } else {
+                playSfx('victory');
+                document.getElementById('progressBar').style.width = '100%';
+                document.getElementById('progressLabel').textContent = `12 / 12 Refined!`;
+                setTimeout(() => {
+                    document.getElementById('victoryModal').classList.remove('hidden');
+                }, 500);
+            }
+        }
+
+        // Reset Round
+        function restartInventory() {
+            document.getElementById('victoryModal').classList.add('hidden');
+            initPipelineGame();
+        }
+
+        // Rulebook drawer toggler
+        function toggleRulebookDrawer() {
+            const drawer = document.getElementById('rulebookDrawer');
+            if (drawer.classList.contains('hidden')) {
+                drawer.classList.remove('hidden');
+            } else {
+                drawer.classList.add('hidden');
+            }
+        }
+
+        // Dynamic coordinate systems listeners setup
+        function setupDraggingInteractions() {
+            const card = document.getElementById('verbBubble');
+            const zones = {
+                regular: document.getElementById('gate-regular'),
+                irregular: document.getElementById('gate-irregular')
+            };
+
+            let isDragging = false;
+            let startX = 0, startY = 0;
+            let currentX = 0, currentY = 0;
+
+            const onStart = (e) => {
+                if (card.classList.contains('route-success-left') || card.classList.contains('route-success-right')) return;
+
+                isDragging = true;
+                card.classList.add('bubble-dragging');
+
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+                // Adjust to keep tracking relative back to previous translates
+                startX = clientX - currentX;
+                startY = clientY - currentY;
+                card.style.transition = 'none'; // Disable transition during drag
+            };
+
+            const onMove = (e) => {
+                if (!isDragging) return;
+
+                // Prevent background scrolling on touch devices so dragging is smooth
+                if (e.touches) e.preventDefault();
+
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+                currentX = clientX - startX;
+                currentY = clientY - startY;
+
+                // Update styling coordinate systems in real-time
+                card.style.transform = `translate(${currentX}px, ${currentY}px) rotate(${currentX * 0.05}deg)`;
+
+                // Collisions collision tracking bounding client rectangles
+                const cardRect = card.getBoundingClientRect();
+                for (const [key, zone] of Object.entries(zones)) {
+                    const zoneRect = zone.getBoundingClientRect();
+                    
+                    const isOverlapping = !(cardRect.right < zoneRect.left || 
+                                            cardRect.left > zoneRect.right || 
+                                            cardRect.bottom < zoneRect.top || 
+                                            cardRect.top > zoneRect.bottom);
+                    
+                    if (isOverlapping) {
+                        zone.classList.add(key === 'regular' ? 'gate-hover-left' : 'gate-hover-right');
+                    } else {
+                        zone.classList.remove('gate-hover-left', 'gate-hover-right');
+                    }
+                }
+            };
+
+            const onEnd = () => {
+                if (!isDragging) return;
+                isDragging = false;
+                card.classList.remove('bubble-dragging');
+
+                const cardRect = card.getBoundingClientRect();
+                let matchedZoneType = null;
+
+                for (const [key, zone] of Object.entries(zones)) {
+                    const zoneRect = zone.getBoundingClientRect();
+                    const isOverlapping = !(cardRect.right < zoneRect.left || 
+                                            cardRect.left > zoneRect.right || 
+                                            cardRect.bottom < zoneRect.top || 
+                                            cardRect.top > zoneRect.bottom);
+                    
+                    zone.classList.remove('gate-hover-left', 'gate-hover-right');
+                    if (isOverlapping) {
+                        matchedZoneType = key;
+                    }
+                }
+
+                if (matchedZoneType) {
+                    evaluateSortingAction(matchedZoneType);
+                    // Reset coordinates for next card
+                    currentX = 0;
+                    currentY = 0;
+                } else {
+                    // Smooth snapback to middle
+                    currentX = 0;
+                    currentY = 0;
+                    card.style.transition = 'transform 0.3s cubic-bezier(0.25, 1, 0.5, 1)';
+                    card.style.transform = 'translate(0px, 0px) rotate(0deg)';
+                }
+            };
+
+            // Bind Event Listeners for Desktop
+            card.addEventListener('mousedown', onStart);
+            document.addEventListener('mousemove', onMove, { passive: false });
+            document.addEventListener('mouseup', onEnd);
+
+            // Bind Event Listeners for Mobile Touch Devices
+            card.addEventListener('touchstart', onStart, { passive: true });
+            document.addEventListener('touchmove', onMove, { passive: false });
+            document.addEventListener('touchend', onEnd);
+        }
+
+        // Adaptive document setup safety for iframe environments
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initPipelineGame);
+        } else {
+            initPipelineGame();
+        }
+    </script>
+</body>
+</html>
